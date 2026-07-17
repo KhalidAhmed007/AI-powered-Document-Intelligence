@@ -21,5 +21,6 @@ from app.services.selection_service import SelectionService  # noqa: F401
 
 # Phase 5 — AI generation
 from app.services.gemini_service import GeminiService  # noqa: F401
+from app.services.staleness_service import StalenessService  # noqa: F401
 
 __all__: list[str] = []

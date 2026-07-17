@@ -61,3 +61,25 @@ class QAGenerationRead(AppBaseModel):
     latency_ms: Optional[int] = None
     created_at: datetime
     test_cases: List[QATestCaseRead] = Field(default_factory=list)
+
+
+from enum import Enum
+
+
+class StalenessStatus(str, Enum):
+    CURRENT = "CURRENT"
+    STALE = "STALE"
+
+
+class DiffSummary(AppBaseModel):
+    modified: int = 0
+    removed: int = 0
+    moved: int = 0
+
+
+class QACombinedResponse(AppBaseModel):
+    """GET /generate response combining staleness status and generation metadata."""
+    status: StalenessStatus
+    reason: Optional[str] = None
+    diff_summary: Optional[DiffSummary] = None
+    generation: QAGenerationRead

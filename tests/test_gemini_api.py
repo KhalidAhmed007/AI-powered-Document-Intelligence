@@ -20,6 +20,7 @@ from app.models.document import Document, DocumentVersion, ParseStatus
 from app.models.node import Node, NodeType
 from app.models.selection import Selection, SelectionNode
 from app.services.gemini_service import GeminiService
+from app.services.staleness_service import StalenessService
 
 
 # ---------------------------------------------------------------------------
@@ -34,12 +35,18 @@ def mock_mongo_db() -> Database:
     return client["test_medical_device_qa"]
 
 
+from collections.abc import Generator
+from typing import cast
+from fastapi import FastAPI
+
+
 @pytest.fixture(scope="function")
-def client_with_mongo(client: TestClient, mock_mongo_db: Database) -> TestClient:
+def client_with_mongo(client: TestClient, mock_mongo_db: Database) -> Generator[TestClient, None, None]:
     """Override the MongoDB dependency in the TestClient."""
-    client.app.dependency_overrides[get_mongodb] = lambda: mock_mongo_db
+    app = cast(FastAPI, client.app)
+    app.dependency_overrides[get_mongodb] = lambda: mock_mongo_db
     yield client
-    client.app.dependency_overrides.pop(get_mongodb, None)
+    app.dependency_overrides.pop(get_mongodb, None)
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +236,122 @@ class TestGeminiService:
 
 
 # ---------------------------------------------------------------------------
+# Staleness Service Tests
+# ---------------------------------------------------------------------------
+
+
+class TestStalenessService:
+
+    @patch("google.genai.Client")
+    def test_staleness_current(
+        self, mock_client_class: MagicMock, db_session: Session, mock_mongo_db: Database
+    ):
+        _, sel_id = _seed_selection_with_nodes(db_session)
+
+        # Mock generate QA
+        mock_response_data = {"test_cases": [{"test_id": "TC-001", "title": "A", "objective": "O", "steps": [], "expected_result": "R"}]}
+        mock_client = mock_client_class.return_value
+        mock_client.models.generate_content.return_value = _mock_gemini_response(json.dumps(mock_response_data))
+
+        GeminiService(db_session, mock_mongo_db).generate(sel_id)
+
+        # Run staleness service (latest version is still version 1)
+        service = StalenessService(db_session, mock_mongo_db)
+        res = service.check_staleness(sel_id)
+
+        assert res["status"] == "CURRENT"
+        assert res["reason"] is None
+        assert res["diff_summary"] is None
+
+    @patch("google.genai.Client")
+    def test_staleness_modified(
+        self, mock_client_class: MagicMock, db_session: Session, mock_mongo_db: Database
+    ):
+        v1_id, sel_id = _seed_selection_with_nodes(db_session)
+
+        mock_response_data = {"test_cases": []}
+        mock_client = mock_client_class.return_value
+        mock_client.models.generate_content.return_value = _mock_gemini_response(json.dumps(mock_response_data))
+        GeminiService(db_session, mock_mongo_db).generate(sel_id)
+
+        # Retrieve selection V1 to get document_id
+        sel = db_session.get(Selection, sel_id)
+        assert sel is not None
+
+        # Seed Version 2 with a modified node
+        v2 = DocumentVersion(document_id=sel.version.document_id, version_number=2, parse_status=ParseStatus.DONE)
+        db_session.add(v2)
+        db_session.flush()
+
+        # Add node-0 but with modified content hash
+        db_session.add(Node(
+            version_id=v2.id,
+            logical_node_id="node-0",
+            path="1",
+            sequence_index=0,
+            node_type=NodeType.PARAGRAPH,
+            content_hash="hash0-modified",
+            body="Modified body text.",
+        ))
+        db_session.add(Node(
+            version_id=v2.id,
+            logical_node_id="node-1",
+            path="2",
+            sequence_index=1,
+            node_type=NodeType.PARAGRAPH,
+            content_hash="hash1",
+            body="Important content block 1.",
+        ))
+        db_session.commit()
+
+        service = StalenessService(db_session, mock_mongo_db)
+        res = service.check_staleness(sel_id)
+
+        assert res["status"] == "STALE"
+        assert res["diff_summary"]["modified"] == 1
+        assert res["diff_summary"]["removed"] == 0
+        assert res["diff_summary"]["moved"] == 0
+
+    @patch("google.genai.Client")
+    def test_staleness_removed(
+        self, mock_client_class: MagicMock, db_session: Session, mock_mongo_db: Database
+    ):
+        v1_id, sel_id = _seed_selection_with_nodes(db_session)
+
+        mock_response_data = {"test_cases": []}
+        mock_client = mock_client_class.return_value
+        mock_client.models.generate_content.return_value = _mock_gemini_response(json.dumps(mock_response_data))
+        GeminiService(db_session, mock_mongo_db).generate(sel_id)
+
+        sel = db_session.get(Selection, sel_id)
+        assert sel is not None
+
+        v2 = DocumentVersion(document_id=sel.version.document_id, version_number=2, parse_status=ParseStatus.DONE)
+        db_session.add(v2)
+        db_session.flush()
+
+        # node-0 removed in V2 (not added to the version)
+        db_session.add(Node(
+            version_id=v2.id,
+            logical_node_id="node-1",
+            path="1",
+            sequence_index=0,
+            node_type=NodeType.PARAGRAPH,
+            content_hash="hash1",
+            body="Important content block 1.",
+        ))
+        db_session.commit()
+
+        service = StalenessService(db_session, mock_mongo_db)
+        res = service.check_staleness(sel_id)
+
+        assert res["status"] == "STALE"
+        assert res["diff_summary"]["modified"] == 0
+        assert res["diff_summary"]["removed"] == 1
+        assert res["diff_summary"]["moved"] == 0
+
+
+# ---------------------------------------------------------------------------
 # API Endpoint Tests
 # ---------------------------------------------------------------------------
 
@@ -270,3 +393,24 @@ class TestQAEndpoint:
         resp = client_with_mongo.post("/api/v1/generate", json={"selection_id": 99999})
         assert resp.status_code == 400
         assert "not found" in resp.json()["detail"]
+
+    @patch("google.genai.Client")
+    def test_get_qa_endpoint_success(
+        self, mock_client_class: MagicMock, client_with_mongo: TestClient, db_session: Session
+    ):
+        _, sel_id = _seed_selection_with_nodes(db_session)
+
+        mock_response_data = {"test_cases": []}
+        mock_client = mock_client_class.return_value
+        mock_client.models.generate_content.return_value = _mock_gemini_response(json.dumps(mock_response_data))
+
+        # 1. Post to generate
+        client_with_mongo.post("/api/v1/generate", json={"selection_id": sel_id})
+
+        # 2. Get retrieval endpoint
+        resp = client_with_mongo.get(f"/api/v1/generate/{sel_id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "CURRENT"
+        assert "generation" in data
+        assert data["generation"]["selection_id"] == sel_id
