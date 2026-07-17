@@ -1,0 +1,52 @@
+# ── Python ─────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── Virtual environments ────────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Environment files ──────────────────────────────────────────────────────────
+.env
+# .env.example is intentionally tracked (it's a template, not a secret).
+
+# ── Database ───────────────────────────────────────────────────────────────────
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# ── Data directories ───────────────────────────────────────────────────────────
+# Uploaded PDFs and generated outputs are runtime artifacts, not source code.
+data/uploads/
+data/outputs/
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+*.cover
+
+# ── Tooling ───────────────────────────────────────────────────────────────────
+.ruff_cache/
+.mypy_cache/
+.pytype/
+
+# ── IDE / OS ──────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

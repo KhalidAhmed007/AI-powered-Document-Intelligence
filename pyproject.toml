@@ -1,0 +1,6 @@
+[project]
+name = "tri9t-ai-assignment"
+
+[tool.pyrefly]
+python_interpreter = "venv/Scripts/python.exe"
+search_path = ["."]

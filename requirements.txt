@@ -1,0 +1,31 @@
+# ── Core Framework ─────────────────────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+python-dotenv>=1.0.1
+
+# ── Database ───────────────────────────────────────────────────────────────────
+sqlalchemy>=2.0.30
+alembic>=1.13.1
+pymongo>=4.0.0
+mongomock>=4.0.0
+
+# ── Validation / Settings ──────────────────────────────────────────────────────
+pydantic>=2.7.1
+pydantic-settings>=2.3.0
+
+# ── AI / LLM ──────────────────────────────────────────────────────────────────
+# Using the official google-genai SDK (successor to google-generativeai).
+google-genai>=1.0.0
+
+# ── Document Parsing ──────────────────────────────────────────────────────────
+# PyMuPDF (imported as `fitz`) is the parser of choice:
+#   - Per-span font size and flags (bold/italic) enable heading-level detection.
+#   - page.find_tables() (v1.23+) gives native table detection with cell data.
+#   - Significantly faster than pdfplumber for large PDFs.
+pymupdf>=1.24.0
+python-multipart>=0.0.9     # Required for FastAPI file uploads
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest>=8.2.1
+httpx>=0.27.0               # ASGI test client used with FastAPI
+pytest-asyncio>=0.23.7
